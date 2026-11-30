@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ## [v2.2.0]
 
 - **New:** a device without a stored configuration (e.g. after a full erase and the first programming) starts in **BLE mode** by itself at boot, so it can be configured from `tools/ble_update.html` before it is paired. If nobody connects within 10 minutes it restarts and enters BLE mode again, until a configuration is saved
+- **Removed:** `make_ota.py` (Zigbee OTA images, not used since v2.0.0).
 - **Removed:** `configure.py` and the `nvs_config.bin` step. First programming is now: flash the firmware, configure it over Bluetooth, pair it in ZHA
 - **New:** `binaries/smart-switch-full.bin`, a single image to write at address 0 (bootloader, partition table, otadata and firmware)
 

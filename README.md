@@ -265,7 +265,7 @@ Write only the firmware to keep configuration and pairing: `esptool ... write-fl
 
 ### Zigbee OTA
 
-Removed in v2.0.0: the 1.x compatibility layer of esp-zigbee-lib 2.x does not provide the OTA cluster. `make_ota.py` is kept for building OTA images of **v1.x** firmware only.
+Removed in v2.0.0: the 1.x compatibility layer of esp-zigbee-lib 2.x does not provide the OTA cluster. Updates are done over Bluetooth or by cable.
 
 ### Upgrading from v1.x
 
