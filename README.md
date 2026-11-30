@@ -10,7 +10,7 @@ Since **v2.0.0** the firmware runs on the Espressif Zigbee stack **esp-zigbee-li
 
 ## PCB Variants
 
-All variants run the **same firmware**, configured per-device via `configure.py`.
+All variants run the **same firmware**, configured per-device over Bluetooth from `tools/ble_update.html`.
 
 ### A) 4-Channel Relay PCB
 
@@ -65,7 +65,7 @@ Solid-state output board for LED lamps and drivers with an external low-voltage 
 
 ## Channel Types
 
-On **PCB A and C** (relay outputs), each channel is independently configured via `configure.py` and channel types can be freely mixed on the same device — e.g. channel 1 as a roller shutter, channel 2 as a stable relay, channel 3 as an impulse relay:
+On **PCB A and C** (relay outputs), each channel is independently configured (over Bluetooth, see [Configuration](#configuration)) and channel types can be freely mixed on the same device — e.g. channel 1 as a roller shutter, channel 2 as a stable relay, channel 3 as an impulse relay:
 
 | Type | Description |
 |------|-------------|
@@ -155,9 +155,7 @@ After every boot the device sends a single report of `unexpected_resets` to the 
 
 ### Per-device configuration via NVS
 
-Device behaviour is configured at **first programming** using `configure.py`, which generates an NVS partition (`nvs_config.bin`) containing all parameters. The firmware reads this partition at boot — no recompilation needed to change a device's function.
-
-The configuration survives firmware updates. Re-running `configure.py` and reflashing only the NVS partition (address `0x9000`) changes a device's behaviour; since v2.0.0 the Zigbee data also lives in the NVS partition, so rewriting it means **pairing the device again**. Since v2.1.0 the configuration can also be changed over Bluetooth, which writes only the configuration and keeps the pairing (see [Changing the configuration over BLE](#changing-the-configuration-over-ble)).
+All parameters (channels, channel types, inputs, timings) are stored in the NVS partition (namespace `sw_cfg`) and read at boot — one firmware for every device, no recompilation. They are written over Bluetooth from `tools/ble_update.html` (see [Configuration](#configuration)); a device without a stored configuration starts in BLE mode by itself at the first boot. The configuration survives firmware updates.
 
 ### Zigbee
 
@@ -183,7 +181,7 @@ The configuration survives firmware updates. Re-running `configure.py` and refla
 
 Bluetooth and Zigbee share the single ESP32-H2 radio; BLE is only active when requested:
 
-- **BLE update mode** (EP10 or the page below): Zigbee is not started, the device advertises as `SmartSwitch-XXXX` for 10 minutes and accepts a firmware image from `tools/ble_update.html`. The page can also erase the Zigbee credentials and change the device configuration (see [Changing the configuration over BLE](#changing-the-configuration-over-ble))
+- **BLE update mode** (EP10 or the page below): Zigbee is not started, the device advertises as `SmartSwitch-XXXX` for 10 minutes and accepts a firmware image from `tools/ble_update.html`. The page can also erase the Zigbee credentials and change the device configuration (see [Configuration](#configuration))
 - **BLE log** (EP13): the device keeps working on Zigbee and streams its log lines live to `tools/ble_log.html` (device name `SmartLog-XXXX`). Turn it off with EP13 or a short press of the BOOT button
 
 Both pages use Web Bluetooth: open them in **Chrome or Edge** (desktop or Android), directly from the file.
@@ -200,71 +198,53 @@ On the serial console (115200 baud): `prog` = restart in download mode, `reset` 
 
 | Task | Tool required |
 |------|---------------|
-| Generate `nvs_config.bin` | Python 3 (no ESP-IDF needed) |
 | Flash pre-built binaries | [esptool](https://github.com/espressif/esptool) (standalone release or `pip install esptool`) + a 3.3 V USB-serial adapter |
 | Build firmware from source | [ESP-IDF v5.5.6](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32h2/get-started/index.html) |
-| Firmware update over the air | Chrome or Edge with Bluetooth (`tools/ble_update.html`) |
+| Configuration and firmware updates | Chrome or Edge with Bluetooth, desktop or Android (`tools/ble_update.html`) |
 
 ---
 
-### Step 1 — Generate device configuration
-
-Run the wizard once for each device type you want to program:
-
-```cmd
-python configure.py
-```
-
-Only Python 3 is required — no ESP-IDF needed.
-
-The wizard asks:
-- How many channels (1–4)
-- Type of each channel: stable relay, impulse relay, roller shutter, or PWM dimmer
-- Input type for each channel: momentary pushbutton or bistable switch
-- Timing parameters (debounce, impulse duration, shutter travel times, etc.)
-
-Output files (generated in the same folder as `configure.py`):
-- `nvs_config.csv` — human-readable key/value table, open with any text editor to verify
-- `nvs_config.bin` — binary NVS partition ready to flash
-
----
-
-### Step 2a — Flash pre-built binaries
-
-Use this method if you do **not** need to build from source. Check the files against `binaries/SHA256SUMS.txt`.
+### Step 1 — Flash the firmware
 
 **Enter download mode**: disconnect mains power, then power the board from the USB-serial adapter while GPIO 9 is held low (on PCB A: jumper on **H1**, then connect +5V/GND/TX/RX of the 4-pin header). Remove the jumper and power-cycle the board after flashing.
 
-Full programming (erases everything, the device must be paired in ZHA afterwards):
+**Pre-built binaries** (check them against `binaries/SHA256SUMS.txt`): erase the flash, then write the single file `smart-switch-full.bin` at address 0:
 
 ```cmd
 esptool --chip esp32h2 --port COM12 --baud 460800 --before no-reset --after no-reset erase-flash
-esptool --chip esp32h2 --port COM12 --baud 460800 --before no-reset --after no-reset write-flash --flash-mode dio --flash-freq 48m --flash-size 4MB 0x0 binaries/bootloader.bin 0x8000 binaries/partition-table.bin 0x9000 nvs_config.bin 0x10000 binaries/ota_data_initial.bin 0x20000 binaries/smart_switch.bin
+esptool --chip esp32h2 --port COM12 --baud 460800 --before no-reset --after no-reset write-flash 0x0 binaries/smart-switch-full.bin
 ```
 
-Replace `COM12` with your actual port (`/dev/ttyUSBx` on Linux/macOS). With esptool v4 use `esptool.py` and underscores (`erase_flash`, `write_flash`, `--flash_mode`…).
+The separate files are also available (`0x0 bootloader.bin`, `0x8000 partition-table.bin`, `0x10000 ota_data_initial.bin`, `0x20000 smart_switch.bin`).
+Replace `COM12` with your actual port (`/dev/ttyUSBx` on Linux/macOS). With esptool v4 use `esptool.py` and underscores (`erase_flash`, `write_flash`).
 
-Flash `nvs_config.bin` alone to change the configuration (this also erases the Zigbee pairing):
-
-```cmd
-esptool --chip esp32h2 --port COM12 --before no-reset --after no-reset write-flash 0x9000 nvs_config.bin
-```
-
----
-
-### Step 2b — Build from source (optional)
-
-Requires ESP-IDF v5.5.6. Run the following from the **ESP-IDF terminal**:
+**Build from source** (ESP-IDF v5.5.6, from the **ESP-IDF terminal**):
 
 ```cmd
 cd firmware
 idf.py set-target esp32h2
 idf.py build
-idf.py flash
-esptool --chip esp32h2 --port COM12 write-flash 0x9000 nvs_config.bin
+idf.py -p COM12 erase-flash flash
 ```
 
-> `idf.py flash` writes bootloader, partition table and firmware but does **not** touch the NVS partition, so `nvs_config.bin` must be flashed separately on a new device.
+---
+
+### Step 2 — Configure the device
+
+A freshly programmed device has no configuration, so at the first boot it starts in **BLE mode** by itself (LED slow blink) and waits for it:
+
+1. Open `tools/ble_update.html` in Chrome/Edge (a phone near the device works well).
+2. In the *Configuration* section press **Find device and read configuration** and select `SmartSwitch-XXXX`.
+3. Set the number of channels, the type of each channel (stable relay, impulse relay, roller shutter, PWM dimmer), pushbutton or switch inputs and the timings.
+4. Press **Save and restart**.
+
+If nobody connects within 10 minutes the device restarts and enters BLE mode again, until a configuration is saved.
+
+---
+
+### Step 3 — Pair it in ZHA
+
+After the restart the device searches for a network: add it from ZHA (*Add device*). It already exposes the endpoints of its configuration.
 
 ---
 
@@ -281,18 +261,7 @@ If nothing is sent within 10 minutes the device restarts in normal mode.
 
 ### By cable
 
-See Step 2a / 2b.
-
-### Changing the configuration over BLE
-
-From v2.1.0 the configuration written by `configure.py` can also be changed without a cable:
-
-1. Turn on the **BLE** switch (EP10) in Home Assistant.
-2. Open `tools/ble_update.html` in Chrome/Edge (a phone near the device works well) and press **Find device and read configuration** in the *Configuration* section.
-3. The page shows the current configuration: number of channels, type of each channel, pushbutton or switch inputs and the timings that apply. Change what you need.
-4. Press **Save and restart**. Only the configuration is written; the Zigbee pairing is kept.
-
-If the number or the type of the channels changes, the endpoints change too: the page checks *Erase the Zigbee credentials* automatically and the device must be paired again in ZHA. Changing only inputs or timings needs no pairing.
+Write only the firmware to keep configuration and pairing: `esptool ... write-flash 0x20000 binaries/smart_switch.bin` (or `idf.py flash` without `erase-flash`). A full erase (Step 1) clears the configuration too, and the device starts again in BLE configuration mode.
 
 ### Zigbee OTA
 
@@ -301,7 +270,20 @@ Removed in v2.0.0: the 1.x compatibility layer of esp-zigbee-lib 2.x does not pr
 ### Upgrading from v1.x
 
 - From a v1.x build with BLE update: update over BLE as above. On the first boot v2.0.0 migrates the Zigbee network data from the old `zb_storage` partition (`esp_zigbee_nvram_migrate()`), so the device **stays paired** (tested from v1.6.11). After the update press **Reconfigure** in ZHA if states stop updating.
-- From v1.6.2 or older (no BLE update): flash by cable (Step 2a) and pair the device again.
+- From v1.6.2 or older (no BLE update): flash by cable (Step 1), configure it over BLE (Step 2) and pair it again.
+
+---
+
+## Configuration
+
+The configuration can be changed at any time without a cable:
+
+1. Turn on the **BLE** switch (EP10) in Home Assistant.
+2. Open `tools/ble_update.html` in Chrome/Edge (a phone near the device works well) and press **Find device and read configuration** in the *Configuration* section.
+3. The page shows the current configuration: number of channels, type of each channel, pushbutton or switch inputs and the timings that apply. Change what you need.
+4. Press **Save and restart**. Only the configuration is written; the Zigbee pairing is kept.
+
+If the number or the type of the channels changes, the endpoints change too: the page checks *Erase the Zigbee credentials* automatically and the device must be paired again in ZHA. Changing only inputs or timings needs no pairing.
 
 ---
 

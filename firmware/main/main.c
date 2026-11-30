@@ -7,9 +7,9 @@
  *
  * Vantaggi rispetto alla versione compile-time:
  *   - Un unico binario per tutti i dispositivi
- *   - OTA aggiorna solo la partizione app; la configurazione NVS resta intatta
- *   - Prima programmazione: flash app + nvs_config.bin (generato da configure.py)
- *   - Aggiornamenti successivi: flash solo l'app via OTA Zigbee
+ *   - Gli aggiornamenti (BLE o cavo) toccano solo la partizione app; la configurazione NVS resta intatta
+ *   - Prima programmazione: solo il firmware; al primo avvio, senza configurazione, il modulo entra
+ *     in modalità BLE e si configura da tools/ble_update.html (dalla v2.2.0 configure.py non c'è più)
  *
  * Endpoint Zigbee assegnati in ordine crescente a tutti i canali attivi:
  *   CH_RELAY_STABLE / CH_RELAY_IMPULSE → On/Off Output (0x0002)
@@ -1141,6 +1141,14 @@ void app_main(void)
 
     /* Modalità aggiornamento BLE: niente Zigbee, niente relè (le uscite restano a riposo). */
     if (ble_update_pending()) {
+        ble_update_run();
+    }
+
+    /* Modulo nuovo (nessuna configurazione salvata, es. dopo una programmazione da zero): modalità BLE
+     * per configurarlo da tools/ble_update.html prima di associarlo. Senza connessione esce dopo
+     * BLE_UPDATE_WINDOW_S e al riavvio ci rientra finché la configurazione non viene salvata. */
+    if (!sw_cfg_present()) {
+        ESP_LOGW(TAG, "nessuna configurazione salvata — modalità BLE per la configurazione iniziale");
         ble_update_run();
     }
 

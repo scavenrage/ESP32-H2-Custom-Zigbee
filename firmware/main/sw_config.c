@@ -58,6 +58,17 @@ sw_cfg_t g_sw_cfg;
 #define NVS_GET_U32(h, key, field, def) \
     do { uint32_t _v = (def); nvs_get_u32(h, key, &_v); (field) = _v; } while(0)
 
+/* ── sw_cfg_present ───────────────────────────────────────────────────── */
+bool sw_cfg_present(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;   /* namespace assente */
+    uint8_t v;
+    bool ok = (nvs_get_u8(h, "num_ch", &v) == ESP_OK);
+    nvs_close(h);
+    return ok;
+}
+
 /* ── sw_cfg_load ──────────────────────────────────────────────────────── */
 void sw_cfg_load(void)
 {
@@ -139,7 +150,7 @@ void sw_cfg_load(void)
 
 /* ── Configurazione via BLE ───────────────────────────────────────────────
  * Tabella dei campi del blocco (dopo il byte di versione), nell'ordine del blocco.
- * Limiti come configure.py (tempi tapparella: da 1 s a 10 min). La pagina
+ * Limiti ripresi dal vecchio configure.py (tempi tapparella: da 1 s a 10 min). La pagina
  * tools/ble_update.html usa la stessa tabella: tenerle allineate. */
 typedef struct {
     const char *key;     /* chiave NVS (namespace "sw_cfg") */
@@ -227,7 +238,7 @@ int sw_cfg_store(const uint8_t *in, size_t len, uint32_t *detail)
         field_set(&c, &s_fields[i], v);
     }
 
-    /* 2. Combinazione dei canali (stesse regole del wizard di configure.py) */
+    /* 2. Combinazione dei canali */
     for (int ch = 0; ch < 4; ch++) {
         uint8_t t = c.ch_type[ch];
         if (ch >= c.num_channels && t != CH_NONE)        { *detail = ch + 1; return SW_CFG_E_STRUCT; }

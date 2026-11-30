@@ -45,7 +45,7 @@
 </div>
 
 <div class="box">
-  <b>Configuration</b> (channels, inputs, timings: what <code>configure.py</code> sets at first programming)<br>
+  <b>Configuration</b> (channels, inputs, timings). A new device without configuration starts in BLE mode by itself: configure it here, then pair it<br>
   <button id="btnCfgRead">Find device and read configuration</button>
   <button id="btnCfgDisc" disabled>Disconnect</button>
   <div id="cfgForm" style="display:none">
@@ -320,7 +320,7 @@ function normalize() {
     if (i > 0 && cfg[`ch${i - 1}_type`] === CH_SHUTTER) { cfg[k] = CH_NONE; continue; }
     if (!allowedTypes(i).includes(cfg[k])) cfg[k] = CH_NONE;
   }
-  /* as configure.py: dim_btn_lvl = 1 with a dimmer, 0 otherwise (only when the dimmer presence changes) */
+  /* dim_btn_lvl = 1 with a dimmer, 0 otherwise (as the old configure.py), only when the dimmer presence changes */
   const hasDim = cfg.ch0_type === CH_DIMMER, hadDim = cfgRead.ch0_type === CH_DIMMER;
   cfg.dim_btn_lvl = hasDim === hadDim ? cfgRead.dim_btn_lvl : (hasDim ? 1 : 0);
 }

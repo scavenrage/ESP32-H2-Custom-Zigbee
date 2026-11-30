@@ -1,11 +1,10 @@
 /*
  * sw_config.h — Configurazione runtime del dispositivo (letta da NVS)
  *
- * Tutti i parametri che erano in config.h (generato da configure.py) sono ora
- * memorizzati nella partizione NVS sotto il namespace "sw_cfg".
- *
- * La prima programmazione carica il file nvs_config.bin generato da configure.py.
- * Gli aggiornamenti OTA toccano solo la partizione app; la NVS resta intatta.
+ * I parametri sono memorizzati nella partizione NVS sotto il namespace "sw_cfg".
+ * Si scrivono via BLE (tools/ble_update.html, sezione Configuration): un modulo senza
+ * configurazione entra da solo in modalità BLE al primo avvio (vedi app_main).
+ * Gli aggiornamenti del firmware toccano solo la partizione app; la NVS resta intatta.
  *
  * Uso:
  *   #include "sw_config.h"
@@ -73,6 +72,9 @@ extern sw_cfg_t g_sw_cfg;
  */
 void sw_cfg_load(void);
 
+/** true se in NVS c'è una configurazione salvata (namespace "sw_cfg" con la chiave num_ch). */
+bool sw_cfg_present(void);
+
 /* ── Configurazione via BLE (tools/ble_update.html, caratteristica CONFIG) ──
  * Blocco binario little endian: [versione=SW_CFG_BLOB_VER] + i campi della tabella in sw_config.c,
  * nello stesso ordine, ciascuno da 1/2/4 byte (stesso tipo del campo di sw_cfg_t). */
@@ -90,7 +92,7 @@ void sw_cfg_load(void);
 size_t sw_cfg_pack(uint8_t *out);
 
 /**
- * Controlla un blocco ricevuto (limiti come configure.py, tapparella su CH1/CH3 con il canale
+ * Controlla un blocco ricevuto (limiti dei campi, tapparella su CH1/CH3 con il canale
  * successivo libero, dimmer solo su CH1, canali oltre num_ch liberi) e, se valido, lo scrive
  * nel namespace NVS "sw_cfg". Non tocca le credenziali Zigbee. Effetto al prossimo avvio.
  * Ritorna SW_CFG_OK o un codice SW_CFG_E_*; *detail = indice del campo/canale (da 1) o 0.
