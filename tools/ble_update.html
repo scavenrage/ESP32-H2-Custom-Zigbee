@@ -14,6 +14,11 @@
          font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; }
   .box { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 12px 0; }
   .warn { color: #b00; }
+  .grid { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin: 8px 0; }
+  .grid select, .grid input { font-size: 1rem; padding: 4px; max-width: 100%; }
+  fieldset { border: 1px solid #ddd; border-radius: 6px; margin: 10px 0; }
+  legend { font-weight: 600; }
+  .muted { color: #777; }
 </style>
 </head>
 <body>
@@ -39,6 +44,27 @@
   (channels, shutters) is kept. Then pair the device again in ZHA.</small>
 </div>
 
+<div class="box">
+  <b>Configuration</b> (channels, inputs, timings: what <code>configure.py</code> sets at first programming)<br>
+  <button id="btnCfgRead">Find device and read configuration</button>
+  <button id="btnCfgDisc" disabled>Disconnect</button>
+  <div id="cfgForm" style="display:none">
+    <fieldset><legend>Channels</legend>
+      <div class="grid">
+        <label for="num_ch">Number of channels</label>
+        <select id="num_ch"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+      </div>
+      <div id="chRows"></div>
+    </fieldset>
+    <fieldset id="fsRelay"><legend>Relays</legend><div class="grid" id="gRelay"></div></fieldset>
+    <fieldset id="fsShutter"><legend>Shutters</legend><div class="grid" id="gShutter"></div></fieldset>
+    <fieldset id="fsDimmer"><legend>Dimmer</legend><div class="grid" id="gDimmer"></div></fieldset>
+    <label><input type="checkbox" id="chkCfgErase"> Erase the Zigbee credentials before restarting
+      (checked automatically when the channels change: the endpoints change, pair the device again in ZHA)</label><br>
+    <button id="btnCfgSave">Save and restart</button>
+  </div>
+</div>
+
 <progress id="bar" value="0" max="100"></progress>
 <div id="status">Waiting.</div>
 <div id="log"></div>
@@ -48,8 +74,10 @@ const SERVICE = '6a1d0001-c0de-4b1e-8b5e-5a1e7c0d0001';
 const CTRL    = '6a1d0002-c0de-4b1e-8b5e-5a1e7c0d0001';
 const DATA    = '6a1d0003-c0de-4b1e-8b5e-5a1e7c0d0001';
 
-const CMD_START = 1, CMD_FINISH = 2, CMD_ABORT = 3, CMD_ERASE_ON_EXIT = 4, CMD_ERASE_NOW = 5;
-const N_READY = 0x10, N_PROGRESS = 0x11, N_DONE = 0x12, N_ERASE = 0x13, N_ERROR = 0x7f;
+const CONFIG  = '6a1d0004-c0de-4b1e-8b5e-5a1e7c0d0001';
+
+const CMD_START = 1, CMD_FINISH = 2, CMD_ABORT = 3, CMD_ERASE_ON_EXIT = 4, CMD_ERASE_NOW = 5, CMD_RESTART = 6;
+const N_READY = 0x10, N_PROGRESS = 0x11, N_DONE = 0x12, N_ERASE = 0x13, N_CONFIG = 0x14, N_ERROR = 0x7f;
 const WINDOW = 8192;          // bytes sent but not yet acknowledged
 const MAX_IMAGE = 0x180000;   // size of the OTA partition
 const ERRORS = {
@@ -89,6 +117,7 @@ function onNotify(ev) {
   else if (code === N_PROGRESS) { state.acked = val; state.lastAck = Date.now(); }
   else if (code === N_DONE)     { state.done = true; }
   else if (code === N_ERASE)    { state.erase = val; }
+  else if (code === N_CONFIG)   { state.config = val; }
   else if (code === N_ERROR)    { state.error = ERRORS[val] || `error ${val}`; }
 }
 
@@ -216,6 +245,209 @@ $('btnErase').onclick = async () => {
   } finally {
     try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (_) {}
     $('btnErase').disabled = false; $('btnSend').disabled = !fileData || !navigator.bluetooth;
+  }
+};
+
+/* ── Configuration (same field table as firmware/main/sw_config.c, same order) ── */
+const CFG_VER = 1, CFG_LEN = 56;
+const CH_NONE = 0, CH_STABLE = 1, CH_IMPULSE = 2, CH_SHUTTER = 3, CH_DIMMER = 4;
+const FIELDS = [
+  ['num_ch', 1, 1, 4], ['ch0_type', 1, 0, 4], ['ch1_type', 1, 0, 4], ['ch2_type', 1, 0, 4], ['ch3_type', 1, 0, 4],
+  ['ch0_in', 1, 0, 1], ['ch1_in', 1, 0, 1], ['ch2_in', 1, 0, 1], ['ch3_in', 1, 0, 1],
+  ['ch0_in_up', 1, 0, 1], ['ch0_in_dn', 1, 0, 1], ['ch2_in_up', 1, 0, 1], ['ch2_in_dn', 1, 0, 1],
+  ['rel_dbnce', 2, 10, 2000], ['rel_imp_ms', 2, 50, 5000],
+  ['sh_ilock', 2, 100, 3000], ['sh_end_ext', 2, 0, 5000], ['sh_dbnce', 2, 10, 2000],
+  ['sh_a_up_ms', 4, 1000, 600000], ['sh_a_dn_ms', 4, 1000, 600000], ['sh_b_up_ms', 4, 1000, 600000], ['sh_b_dn_ms', 4, 1000, 600000],
+  ['dim_freq', 4, 100, 40000], ['dim_res', 1, 8, 14], ['dim_fade', 2, 0, 5000], ['dim_lp_ms', 2, 200, 3000],
+  ['dim_dbnce', 2, 10, 500], ['dim_step', 1, 1, 50], ['dim_step_ms', 2, 10, 500], ['dim_def_lvl', 1, 1, 254], ['dim_btn_lvl', 1, 0, 1],
+];
+const LABELS = {
+  rel_dbnce: 'Input debounce (ms)', rel_imp_ms: 'Impulse duration (ms)',
+  sh_ilock: 'Direction change pause (ms)', sh_end_ext: 'End-stop extra margin (ms)', sh_dbnce: 'Input debounce (ms)',
+  sh_a_up_ms: 'Shutter A up travel (ms)', sh_a_dn_ms: 'Shutter A down travel (ms)',
+  sh_b_up_ms: 'Shutter B up travel (ms)', sh_b_dn_ms: 'Shutter B down travel (ms)',
+  dim_freq: 'PWM frequency (Hz)', dim_res: 'PWM resolution (bits)', dim_fade: 'Fade on/off (ms)',
+  dim_lp_ms: 'Long press threshold (ms)', dim_dbnce: 'Button debounce (ms)', dim_step: 'Dimming step',
+  dim_step_ms: 'Interval between steps (ms)', dim_def_lvl: 'Default level at power-on (1-254)',
+};
+const CFG_ERRORS = { 1: 'invalid data length or format version', 2: 'value out of range', 3: 'invalid channel combination', 4: 'flash (NVS) write error' };
+const TYPE_NAMES = { 0: 'Unused', 1: 'Stable relay', 2: 'Impulse relay', 3: 'Roller shutter (uses the next channel too)', 4: 'PWM dimmer' };
+const INPUT_OPTS = [[0, 'Pushbutton'], [1, 'Switch (bistable)']];
+
+let cfg = null, cfgRead = null, cfgChr = null, cfgKeepalive = null;
+
+function cfgUnpack(dv) {
+  if (dv.byteLength !== CFG_LEN || dv.getUint8(0) !== CFG_VER) throw new Error(`unexpected configuration format (${dv.byteLength} bytes)`);
+  const c = {}; let n = 1;
+  for (const [k, sz] of FIELDS) {
+    c[k] = sz === 1 ? dv.getUint8(n) : sz === 2 ? dv.getUint16(n, true) : dv.getUint32(n, true);
+    n += sz;
+  }
+  return c;
+}
+
+function cfgPack(c) {
+  const b = new DataView(new ArrayBuffer(CFG_LEN)); let n = 0;
+  b.setUint8(n++, CFG_VER);
+  for (const [k, sz] of FIELDS) {
+    if (sz === 1) b.setUint8(n, c[k]); else if (sz === 2) b.setUint16(n, c[k], true); else b.setUint32(n, c[k], true);
+    n += sz;
+  }
+  return new Uint8Array(b.buffer);
+}
+
+function sel(id, opts, value) {
+  return `<select id="${id}">` + opts.map(([v, t]) => `<option value="${v}"${v === value ? ' selected' : ''}>${t}</option>`).join('') + '</select>';
+}
+function num(k) {
+  const f = FIELDS.find(x => x[0] === k);
+  return `<label for="f_${k}">${LABELS[k]}</label><input type="number" id="f_${k}" min="${f[2]}" max="${f[3]}" value="${cfg[k]}">`;
+}
+
+/* Allowed types per channel: dimmer only on CH1, shutter only on CH1/CH3 with the next channel available */
+function allowedTypes(i) {
+  const t = [CH_STABLE, CH_IMPULSE];
+  if (i === 0) t.unshift(CH_DIMMER);
+  if (i % 2 === 0 && i + 1 < cfg.num_ch) t.push(CH_SHUTTER);
+  t.push(CH_NONE);
+  return t;
+}
+
+function normalize() {
+  for (let i = 0; i < 4; i++) {
+    const k = `ch${i}_type`;
+    if (i >= cfg.num_ch) { cfg[k] = CH_NONE; continue; }
+    if (i > 0 && cfg[`ch${i - 1}_type`] === CH_SHUTTER) { cfg[k] = CH_NONE; continue; }
+    if (!allowedTypes(i).includes(cfg[k])) cfg[k] = CH_NONE;
+  }
+  /* as configure.py: dim_btn_lvl = 1 with a dimmer, 0 otherwise (only when the dimmer presence changes) */
+  const hasDim = cfg.ch0_type === CH_DIMMER, hadDim = cfgRead.ch0_type === CH_DIMMER;
+  cfg.dim_btn_lvl = hasDim === hadDim ? cfgRead.dim_btn_lvl : (hasDim ? 1 : 0);
+}
+
+function render() {
+  normalize();
+  $('num_ch').value = cfg.num_ch;
+  let h = '';
+  for (let i = 0; i < cfg.num_ch; i++) {
+    const t = cfg[`ch${i}_type`];
+    h += `<div class="grid"><b>CH${i + 1}</b><span></span>`;
+    if (i > 0 && cfg[`ch${i - 1}_type`] === CH_SHUTTER) {
+      h += `<span class="muted">used by the shutter of CH${i}</span><span></span></div>`;
+      continue;
+    }
+    h += `<label for="t${i}">Type</label>` + sel(`t${i}`, allowedTypes(i).map(v => [v, TYPE_NAMES[v]]), t);
+    if (t === CH_STABLE || t === CH_IMPULSE || t === CH_DIMMER)
+      h += `<label for="in${i}">Input</label>` + sel(`in${i}`, INPUT_OPTS, cfg[`ch${i}_in`]);
+    if (t === CH_SHUTTER) {
+      h += `<label for="up${i}">UP input</label>` + sel(`up${i}`, INPUT_OPTS, cfg[`ch${i}_in_up`]);
+      h += `<label for="dn${i}">DOWN input</label>` + sel(`dn${i}`, INPUT_OPTS, cfg[`ch${i}_in_dn`]);
+    }
+    h += '</div>';
+  }
+  $('chRows').innerHTML = h;
+
+  const types = [0, 1, 2, 3].map(i => cfg[`ch${i}_type`]);
+  const hasRelay = types.some(t => t === CH_STABLE || t === CH_IMPULSE);
+  $('fsRelay').style.display = hasRelay ? '' : 'none';
+  $('gRelay').innerHTML = num('rel_dbnce') + (types.includes(CH_IMPULSE) ? num('rel_imp_ms') : '');
+  $('fsShutter').style.display = types.includes(CH_SHUTTER) ? '' : 'none';
+  $('gShutter').innerHTML = num('sh_ilock') + num('sh_end_ext') + num('sh_dbnce') +
+    (types[0] === CH_SHUTTER ? num('sh_a_up_ms') + num('sh_a_dn_ms') : '') +
+    (types[2] === CH_SHUTTER ? num('sh_b_up_ms') + num('sh_b_dn_ms') : '');
+  $('fsDimmer').style.display = types[0] === CH_DIMMER ? '' : 'none';
+  $('gDimmer').innerHTML = ['dim_freq', 'dim_res', 'dim_fade', 'dim_lp_ms', 'dim_dbnce', 'dim_step', 'dim_step_ms', 'dim_def_lvl'].map(num).join('');
+
+  for (let i = 0; i < 4; i++) {
+    const bind = (id, key) => { const e = $(id); if (e) e.onchange = () => { cfg[key] = +e.value; render(); }; };
+    bind(`t${i}`, `ch${i}_type`); bind(`in${i}`, `ch${i}_in`); bind(`up${i}`, `ch${i}_in_up`); bind(`dn${i}`, `ch${i}_in_dn`);
+  }
+  document.querySelectorAll('#cfgForm input[type=number]').forEach(e => {
+    e.onchange = () => { cfg[e.id.slice(2)] = Number(e.value); };
+  });
+
+  const structChanged = cfg.num_ch !== cfgRead.num_ch || [0, 1, 2, 3].some(i => cfg[`ch${i}_type`] !== cfgRead[`ch${i}_type`]);
+  if (structChanged) $('chkCfgErase').checked = true;
+}
+
+$('num_ch').onchange = () => { cfg.num_ch = +$('num_ch').value; render(); };
+
+function cfgDisconnected() {
+  if (cfgKeepalive) { clearInterval(cfgKeepalive); cfgKeepalive = null; }
+  cfgChr = null;
+  $('btnCfgRead').disabled = !navigator.bluetooth; $('btnCfgDisc').disabled = true;
+  $('btnSend').disabled = !fileData || !navigator.bluetooth; $('btnErase').disabled = false;
+}
+
+$('btnCfgRead').onclick = async () => {
+  $('btnCfgRead').disabled = true; $('btnSend').disabled = true; $('btnErase').disabled = true;
+  try {
+    state = { error: null, disconnected: false, abort: false, config: -1, erase: 0 };
+    setStatus('Searching for the device…');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SmartSwitch-' }], optionalServices: [SERVICE] });
+    log(`Selected: ${device.name}`);
+    device.addEventListener('gattserverdisconnected', () => { if (state) state.disconnected = true; log('Device disconnected.'); cfgDisconnected(); });
+    setStatus('Connecting…');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE);
+    ctrl = await svc.getCharacteristic(CTRL);
+    try { cfgChr = await svc.getCharacteristic(CONFIG); }
+    catch (_) { throw new Error('configuration not supported by this firmware (update it first)'); }
+    await ctrl.startNotifications();
+    ctrl.addEventListener('characteristicvaluechanged', onNotify);
+    cfgRead = cfgUnpack(await cfgChr.readValue());
+    cfg = { ...cfgRead };
+    $('chkCfgErase').checked = false;
+    $('cfgForm').style.display = '';
+    render();
+    log('Configuration read.');
+    setStatus(`Connected to ${device.name}: edit the configuration, then "Save and restart".`);
+    $('btnCfgDisc').disabled = false;
+    /* keeps the BLE session alive while editing (the device leaves BLE mode after 120 s without activity) */
+    cfgKeepalive = setInterval(() => { if (cfgChr) cfgChr.readValue().catch(() => {}); }, 30000);
+  } catch (err) {
+    log(`ERROR: ${err.message}`); setStatus(`Error: ${err.message}`);
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (_) {}
+    cfgDisconnected();
+  }
+};
+
+$('btnCfgDisc').onclick = () => { try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (_) {} cfgDisconnected(); };
+
+$('btnCfgSave').onclick = async () => {
+  if (!cfgChr) { alert('Read the configuration first.'); return; }
+  normalize();
+  for (const [k, , mn, mx] of FIELDS) {
+    if (!Number.isInteger(cfg[k]) || cfg[k] < mn || cfg[k] > mx) { alert(`${LABELS[k] || k}: value must be ${mn}–${mx}.`); return; }
+  }
+  const erase = $('chkCfgErase').checked;
+  if (!confirm(`Save the configuration and restart the device?${erase ? '\nThe Zigbee credentials will be erased: pair the device again in ZHA.' : ''}`)) return;
+  $('btnCfgSave').disabled = true;
+  try {
+    state.config = -1; state.erase = 0; state.error = null;
+    setStatus('Saving the configuration…');
+    await cfgChr.writeValueWithResponse(cfgPack(cfg));
+    await waitFor(() => state.config >= 0, 5000, 'configuration result');
+    const res = state.config & 255, det = state.config >> 8;
+    if (res !== 0) {
+      const what = res === 2 ? ` (${FIELDS[det - 1] ? FIELDS[det - 1][0] : det})` : res === 3 ? ` (CH${det})` : '';
+      throw new Error(`configuration rejected: ${CFG_ERRORS[res] || res}${what}`);
+    }
+    log('Configuration saved.');
+    if (erase) {
+      await writeCtrl([CMD_ERASE_ON_EXIT]);
+      await waitFor(() => state.erase === 1, 5000, 'confirmation of the credentials erase');
+      log('Zigbee credentials: they will be erased before the restart.');
+    }
+    if (cfgKeepalive) { clearInterval(cfgKeepalive); cfgKeepalive = null; }
+    await writeCtrl([CMD_RESTART]);
+    setStatus(erase ? 'Saved: the device restarts without credentials. Pair it again in ZHA.'
+                    : 'Saved: the device restarts with the new configuration.');
+    log('Restart requested.');
+  } catch (err) {
+    log(`ERROR: ${err.message}`); setStatus(`Error: ${err.message}`);
+  } finally {
+    $('btnCfgSave').disabled = false;
   }
 };
 </script>

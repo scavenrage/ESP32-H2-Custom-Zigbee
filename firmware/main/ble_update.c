@@ -1,18 +1,22 @@
 /*
  * ble_update.c — modalità aggiornamento BLE (esperimento), vedi ble_update.h
  *
- * Servizio GATT con due caratteristiche:
- *   CTRL (write + notify)  comandi dal client e notifiche del dispositivo
- *   DATA (write no rsp)    blocchi dell'immagine, in ordine
+ * Servizio GATT con tre caratteristiche:
+ *   CTRL   (write + notify) comandi dal client e notifiche del dispositivo
+ *   DATA   (write no rsp)   blocchi dell'immagine, in ordine
+ *   CONFIG (read + write)   configurazione del dispositivo (namespace sw_cfg), blocco binario
+ *                           SW_CFG_BLOB_LEN byte descritto in sw_config.h/.c
  *
  * Comandi su CTRL:      0x01 START [size u32 LE] | 0x02 FINISH | 0x03 ABORT
  *                       0x04 ERASE_ON_EXIT = cancella le credenziali Zigbee all'uscita dalla modalità BLE
  *                       0x05 ERASE_NOW     = cancella subito le credenziali Zigbee ed esce dalla modalità BLE
+ *                       0x06 RESTART       = esce dalla modalità BLE e riavvia (applicando ERASE_ON_EXIT)
  * Notifiche su CTRL:    [codice u8][valore u32 LE]
  *   0x10 READY     valore = byte utili per blocco (MTU-3)
  *   0x11 PROGRESS  valore = byte ricevuti finora (ad ogni 4096)
  *   0x12 DONE      immagine valida, riavvio imminente
  *   0x13 ERASE     valore = 1 cancellazione programmata, 2 credenziali cancellate (riavvio imminente)
+ *   0x14 CONFIG    esito della scrittura su CONFIG: byte 0 = SW_CFG_OK/SW_CFG_E_*, byte 1 = dettaglio
  *   0x7F ERROR     valore = codice errore (E_*)
  *
  * ZB2: le credenziali Zigbee sono il namespace NVS "zigbee" più la partizione "zb_fct"
@@ -24,6 +28,7 @@
 #include "diag.h"
 #include "led.h"
 #include "maint.h"
+#include "sw_config.h"
 #include "nvs.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -53,11 +58,13 @@ static const char *TAG = "BLE_UPD";
 #define CMD_ABORT   0x03
 #define CMD_ERASE_ON_EXIT  0x04
 #define CMD_ERASE_NOW      0x05
+#define CMD_RESTART        0x06
 
 #define N_READY     0x10
 #define N_PROGRESS  0x11
 #define N_DONE      0x12
 #define N_ERASE     0x13
+#define N_CONFIG    0x14
 #define N_ERROR     0x7F
 
 #define E_STATE     1   /* comando fuori sequenza */
@@ -78,6 +85,9 @@ static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_mtu = 23;
 static uint16_t s_ctrl_handle;
 static uint16_t s_data_handle;
+static uint16_t s_config_handle;
+static volatile bool    s_restart_req;        /* uscita dalla modalità BLE richiesta dal client */
+static bool             s_cfg_loaded;         /* sw_cfg_load() eseguita (in modalità BLE non lo fa app_main) */
 static volatile int64_t s_last_activity_ms;
 static volatile bool    s_finish_ok;
 static volatile bool    s_erase_zb_on_exit;   /* cancella le credenziali Zigbee prima del riavvio */
@@ -244,6 +254,13 @@ static int ctrl_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt
         s_erase_zb_on_exit = true;
         s_erase_zb_now = true;          /* lo esegue il ciclo di ble_update_run() */
         break;
+    case CMD_RESTART:
+        if (s_active) {
+            notify(N_ERROR, E_STATE);   /* aggiornamento in corso */
+            break;
+        }
+        s_restart_req = true;           /* lo esegue il ciclo di ble_update_run() */
+        break;
     default:
         return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
     }
@@ -281,13 +298,45 @@ static int data_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt
     return 0;
 }
 
-/* UUID: 6a1d000N-c0de-4b1e-8b5e-5a1e7c0d0001 (N = 1 servizio, 2 CTRL, 3 DATA) */
+/* Lettura: configurazione in uso. Scrittura: controllo + salvataggio in NVS, esito con la notifica
+ * N_CONFIG su CTRL (la scrittura risponde comunque OK, così il client legge sempre l'esito). */
+static int config_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn; (void)attr; (void)arg;
+    s_last_activity_ms = now_ms();
+    if (!s_cfg_loaded) {
+        sw_cfg_load();
+        s_cfg_loaded = true;
+    }
+
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+        uint8_t b[SW_CFG_BLOB_LEN];
+        size_t n = sw_cfg_pack(b);
+        return os_mbuf_append(ctxt->om, b, n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
+
+    uint8_t b[SW_CFG_BLOB_LEN + 8];
+    uint16_t len = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, b, sizeof b, &len) != 0)
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    uint32_t detail = 0;
+    int res = sw_cfg_store(b, len, &detail);
+    if (res != SW_CFG_OK)
+        ESP_LOGE(TAG, "configurazione rifiutata: errore %d, dettaglio %"PRIu32, res, detail);
+    notify(N_CONFIG, (uint32_t)res | (detail << 8));
+    return 0;
+}
+
+/* UUID: 6a1d000N-c0de-4b1e-8b5e-5a1e7c0d0001 (N = 1 servizio, 2 CTRL, 3 DATA, 4 CONFIG) */
 static const ble_uuid128_t svc_uuid = BLE_UUID128_INIT(
     0x01, 0x00, 0x0d, 0x7c, 0x1e, 0x5a, 0x5e, 0x8b, 0x1e, 0x4b, 0xde, 0xc0, 0x01, 0x00, 0x1d, 0x6a);
 static const ble_uuid128_t ctrl_uuid = BLE_UUID128_INIT(
     0x01, 0x00, 0x0d, 0x7c, 0x1e, 0x5a, 0x5e, 0x8b, 0x1e, 0x4b, 0xde, 0xc0, 0x02, 0x00, 0x1d, 0x6a);
 static const ble_uuid128_t data_uuid = BLE_UUID128_INIT(
     0x01, 0x00, 0x0d, 0x7c, 0x1e, 0x5a, 0x5e, 0x8b, 0x1e, 0x4b, 0xde, 0xc0, 0x03, 0x00, 0x1d, 0x6a);
+static const ble_uuid128_t config_uuid = BLE_UUID128_INIT(
+    0x01, 0x00, 0x0d, 0x7c, 0x1e, 0x5a, 0x5e, 0x8b, 0x1e, 0x4b, 0xde, 0xc0, 0x04, 0x00, 0x1d, 0x6a);
 
 static const struct ble_gatt_svc_def s_svcs[] = {
     {
@@ -304,6 +353,11 @@ static const struct ble_gatt_svc_def s_svcs[] = {
                 .access_cb = data_access,
                 .val_handle = &s_data_handle,
                 .flags = BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE,
+            }, {
+                .uuid = &config_uuid.u,
+                .access_cb = config_access,
+                .val_handle = &s_config_handle,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
             }, {
                 0,
             }
@@ -486,6 +540,12 @@ void ble_update_run(void)
             notify(N_ERASE, 2);
             vTaskDelay(pdMS_TO_TICKS(1500));
             ESP_LOGW(TAG, "credenziali cancellate — riavvio in modalità normale");
+            leave_ble_mode();
+        }
+
+        if (s_restart_req) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            ESP_LOGW(TAG, "uscita richiesta dal client — riavvio in modalità normale");
             leave_ble_mode();
         }
 

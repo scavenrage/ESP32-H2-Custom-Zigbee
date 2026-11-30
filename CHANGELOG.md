@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [v2.1.0]
+
+- **New:** device configuration over Bluetooth LE — the same settings `configure.py` writes at first programming (number of channels, channel types, pushbutton/switch inputs, relay, shutter and dimmer timings) can be read and changed from `tools/ble_update.html` (section *Configuration*) with the device in BLE update mode. The page reads the current configuration, shows only the fields that apply, checks the values with the same rules as `configure.py` and saves them; the device restarts with the new configuration
+- Only the configuration (NVS namespace `sw_cfg`) is written: the Zigbee pairing is kept. When the channels change (number or type) the page also offers to erase the Zigbee credentials, because the endpoints change and the device must be paired again in ZHA
+- Firmware: new GATT characteristic `6a1d0004-c0de-4b1e-8b5e-5a1e7c0d0001` (read/write, 56-byte binary block, format version 1), notification `0x14` with the result of the write, command `0x06` to leave BLE update mode and restart
+
+---
+
 ## [v2.0.1]
 
 - **Fix (important):** when the coordinator stayed unreachable for 6 consecutive keepalive pings (≈ 4–5 minutes) the firmware erased the Zigbee credentials (behaviour introduced in v1.6.1 for ZBOSS state corruption). Switching off the coordinator for a few minutes (Home Assistant maintenance, faulty USB stick) therefore un-paired every powered device. Now the device enters deep sleep for 3 s and restarts **keeping the credentials**; at boot the stack retries the rejoin with the stored network data, and the cycle repeats every ≈ 5 minutes until the coordinator is back. These restarts are counted in `cs_hard_reset`. The erase after steering remains only for the invalid short address 0xFFFF

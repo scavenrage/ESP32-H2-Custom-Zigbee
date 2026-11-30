@@ -157,7 +157,7 @@ After every boot the device sends a single report of `unexpected_resets` to the 
 
 Device behaviour is configured at **first programming** using `configure.py`, which generates an NVS partition (`nvs_config.bin`) containing all parameters. The firmware reads this partition at boot — no recompilation needed to change a device's function.
 
-The configuration survives firmware updates. Re-running `configure.py` and reflashing only the NVS partition (address `0x9000`) changes a device's behaviour; since v2.0.0 the Zigbee data also lives in the NVS partition, so rewriting it means **pairing the device again**.
+The configuration survives firmware updates. Re-running `configure.py` and reflashing only the NVS partition (address `0x9000`) changes a device's behaviour; since v2.0.0 the Zigbee data also lives in the NVS partition, so rewriting it means **pairing the device again**. Since v2.1.0 the configuration can also be changed over Bluetooth, which writes only the configuration and keeps the pairing (see [Changing the configuration over BLE](#changing-the-configuration-over-ble)).
 
 ### Zigbee
 
@@ -183,7 +183,7 @@ The configuration survives firmware updates. Re-running `configure.py` and refla
 
 Bluetooth and Zigbee share the single ESP32-H2 radio; BLE is only active when requested:
 
-- **BLE update mode** (EP10 or the page below): Zigbee is not started, the device advertises as `SmartSwitch-XXXX` for 10 minutes and accepts a firmware image from `tools/ble_update.html`. The page can also erase the Zigbee credentials
+- **BLE update mode** (EP10 or the page below): Zigbee is not started, the device advertises as `SmartSwitch-XXXX` for 10 minutes and accepts a firmware image from `tools/ble_update.html`. The page can also erase the Zigbee credentials and change the device configuration (see [Changing the configuration over BLE](#changing-the-configuration-over-ble))
 - **BLE log** (EP13): the device keeps working on Zigbee and streams its log lines live to `tools/ble_log.html` (device name `SmartLog-XXXX`). Turn it off with EP13 or a short press of the BOOT button
 
 Both pages use Web Bluetooth: open them in **Chrome or Edge** (desktop or Android), directly from the file.
@@ -282,6 +282,17 @@ If nothing is sent within 10 minutes the device restarts in normal mode.
 ### By cable
 
 See Step 2a / 2b.
+
+### Changing the configuration over BLE
+
+From v2.1.0 the configuration written by `configure.py` can also be changed without a cable:
+
+1. Turn on the **BLE** switch (EP10) in Home Assistant.
+2. Open `tools/ble_update.html` in Chrome/Edge (a phone near the device works well) and press **Find device and read configuration** in the *Configuration* section.
+3. The page shows the current configuration: number of channels, type of each channel, pushbutton or switch inputs and the timings that apply. Change what you need.
+4. Press **Save and restart**. Only the configuration is written; the Zigbee pairing is kept.
+
+If the number or the type of the channels changes, the endpoints change too: the page checks *Erase the Zigbee credentials* automatically and the device must be paired again in ZHA. Changing only inputs or timings needs no pairing.
 
 ### Zigbee OTA
 

@@ -18,6 +18,7 @@
 #include "config.h"
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /* ── Struttura configurazione ─────────────────────────────────────────── */
 
@@ -71,3 +72,27 @@ extern sw_cfg_t g_sw_cfg;
  * Deve essere chiamata PRIMA di qualsiasi init hardware.
  */
 void sw_cfg_load(void);
+
+/* ── Configurazione via BLE (tools/ble_update.html, caratteristica CONFIG) ──
+ * Blocco binario little endian: [versione=SW_CFG_BLOB_VER] + i campi della tabella in sw_config.c,
+ * nello stesso ordine, ciascuno da 1/2/4 byte (stesso tipo del campo di sw_cfg_t). */
+#define SW_CFG_BLOB_VER   1
+#define SW_CFG_BLOB_LEN   56
+
+/* Esito di sw_cfg_store() (dettaglio: indice del campo o del canale, da 1) */
+#define SW_CFG_OK         0
+#define SW_CFG_E_LEN      1   /* lunghezza o versione del blocco non valida */
+#define SW_CFG_E_RANGE    2   /* campo fuori dai limiti (dettaglio = indice del campo) */
+#define SW_CFG_E_STRUCT   3   /* combinazione di canali non valida (dettaglio = canale) */
+#define SW_CFG_E_NVS      4   /* scrittura in NVS fallita */
+
+/** Scrive in out (SW_CFG_BLOB_LEN byte) la configurazione di g_sw_cfg. Ritorna la lunghezza. */
+size_t sw_cfg_pack(uint8_t *out);
+
+/**
+ * Controlla un blocco ricevuto (limiti come configure.py, tapparella su CH1/CH3 con il canale
+ * successivo libero, dimmer solo su CH1, canali oltre num_ch liberi) e, se valido, lo scrive
+ * nel namespace NVS "sw_cfg". Non tocca le credenziali Zigbee. Effetto al prossimo avvio.
+ * Ritorna SW_CFG_OK o un codice SW_CFG_E_*; *detail = indice del campo/canale (da 1) o 0.
+ */
+int sw_cfg_store(const uint8_t *in, size_t len, uint32_t *detail);
