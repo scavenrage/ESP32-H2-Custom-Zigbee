@@ -6,6 +6,11 @@ Since **v2.0.0** the firmware runs on the Espressif Zigbee stack **esp-zigbee-li
 
 **PCB designs:**  https://oshwlab.com/scavenrage/project_oyjbpylj
 
+<p align="center">
+  <img src="images/4ch-relay-side.jpg" width="45%" alt="4-channel relay PCB">
+  <img src="images/single-relay-installed-closeup.jpg" width="30%" alt="Single-relay PCB installed behind a wall switch">
+</p>
+
 ---
 
 ## PCB Variants
@@ -24,6 +29,13 @@ A compact, modular relay board for multi-channel automation.
 
 > For inductive loads (e.g. shutter motors) install a suitable **snubber** near the motor.
 
+<p align="center">
+  <img src="images/4ch-relay-top.jpg" width="45%" alt="4-channel relay PCB, top">
+  <img src="images/4ch-relay-bottom.jpg" width="45%" alt="4-channel relay PCB, bottom: terminals N, L, O1-O4 and the ESP32-H2 module">
+</p>
+
+Schematic: [`hardware/4 channel relay schematic.png`](hardware/4%20channel%20relay%20schematic.png)
+
 ---
 
 ### B) Opto Input Hat (for PCB A)
@@ -34,6 +46,8 @@ A companion board that adds mains-voltage input sensing to PCB A, whose native i
 - Each input: series resistor (150 kΩ) into an **H11AA1M** AC-sensing optocoupler — unlike a standard phototransistor optocoupler, the H11AA1 has two anti-parallel internal LEDs, so it responds correctly to a 230 VAC phase signal without needing rectification
 - **Cuttable PCB**: trimmable to 2, 3, or 4 channels, matching however many inputs of PCB A it is paired with
 - Lets PCB A be triggered by real mains-phase switches instead of only dry-contact ones
+
+Schematic: [`hardware/Opto input schematic.png`](hardware/Opto%20input%20schematic.png)
 
 ---
 
@@ -50,6 +64,12 @@ Designed for single-load automation and wall-switch retrofits.
 
 > If the 230 V optoisolated input is used: install a **100 nF 275 VAC X2 safety capacitor** between the line (L) and the switch input terminal (P). This suppresses fast switching transients on the mains line that would otherwise trigger the brownout detector and cause the device to disconnect from the Zigbee network.
 
+<p align="center">
+  <img src="images/single-relay-installed.jpg" width="35%" alt="Single-relay PCB installed in a wall box">
+</p>
+
+Schematic: [`hardware/Single Relay schematic.png`](hardware/Single%20Relay%20schematic.png)
+
 ---
 
 ### D) MOSFET / LED Control PCB
@@ -60,6 +80,17 @@ Solid-state output board for LED lamps and drivers with an external low-voltage 
 - Powered by **5 VDC** external (internal LDO to 3.3 V)
 - Input compatible with capacitive touch modules or any 3.3 V digital signal
 - Ideal for lamps/drivers that include their own AC supply
+
+Example: a heart-shaped LED lamp made smart — the board sits in the base, the original touch pad drives its input.
+
+<p align="center">
+  <img src="images/mosfet-led-board.jpg" width="30%" alt="MOSFET/LED control PCB">
+  <img src="images/mosfet-led-in-lamp.jpg" width="22%" alt="MOSFET/LED PCB mounted in the base of a lamp">
+  <img src="images/example-heart-lamp-off.jpg" width="22%" alt="Heart lamp, off">
+  <img src="images/example-heart-lamp-on.jpg" width="22%" alt="Heart lamp, on">
+</p>
+
+Schematic: [`hardware/Mosfet_LED control schematic.png`](hardware/Mosfet_LED%20control%20schematic.png)
 
 ---
 
@@ -111,6 +142,10 @@ Serial console: **UART0, 115200 baud** (TX/RX on the 4-pin programming header of
 ---
 
 ## Home Assistant (ZHA)
+
+<p align="center">
+  <img src="images/ha-zha-devices.jpg" width="70%" alt="SmartSwitch devices in ZHA">
+</p>
 
 ### Endpoints
 
