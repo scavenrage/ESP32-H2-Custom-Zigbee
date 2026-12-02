@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [v2.2.1]
+
+- **Changed:** Zigbee manufacturer name `Scavenrage` (was `Handmade!`). Model `SmartSwitchO` unchanged
+- The ZHA quirk `ha/smartswitch_diag.py` matches both names: devices paired with an older firmware keep the manufacturer read at pairing time in ZHA, and the quirk still applies to them
+
+---
+
 ## [v2.2.0]
 
 - **New:** a device without a stored configuration (e.g. after a full erase and the first programming) starts in **BLE mode** by itself at boot, so it can be configured from `tools/ble_update.html` before it is paired. If nobody connects within 10 minutes it restarts and enters BLE mode again, until a configuration is saved

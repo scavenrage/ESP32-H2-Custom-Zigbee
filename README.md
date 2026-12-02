@@ -161,7 +161,7 @@ The real state of the virtual switches is reported to ZHA every time the device 
 
 ### Quirk (optional)
 
-`ha/smartswitch_diag.py` is a ZHA quirk (v2) for the model `SmartSwitchO` by `Handmade!`:
+`ha/smartswitch_diag.py` is a ZHA quirk (v2) for the model `SmartSwitchO` by `Scavenrage` (it also matches `Handmade!`, the manufacturer name up to v2.2.0):
 
 - names the virtual switches **BLE**, **PROG**, **RESCRED**, **LOG** (otherwise ZHA shows generic switch names);
 - exposes the private diagnostic cluster **0xFF11** and a diagnostic sensor **"Riavvii anomali"** (unexpected restarts).

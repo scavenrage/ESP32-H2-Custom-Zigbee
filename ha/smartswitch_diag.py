@@ -1,4 +1,4 @@
-"""Handmade! SmartSwitchO: contatori diagnostici (vedi firmware/main/diag.c)."""
+"""Scavenrage SmartSwitchO: contatori diagnostici (vedi firmware/main/diag.c)."""
 
 from typing import Final
 
@@ -62,7 +62,13 @@ def _virtual_switch(builder, endpoint_id, key, name, enabled=True):
     )
 
 
-builder = QuirkBuilder("Handmade!", "SmartSwitchO").replaces(SmartSwitchDiag)
+# Produttore "Scavenrage" dalla v2.2.1; "Handmade!" per i dispositivi associati con firmware precedenti
+# (ZHA conserva il produttore letto all'associazione).
+builder = (
+    QuirkBuilder("Scavenrage", "SmartSwitchO")
+    .applies_to("Handmade!", "SmartSwitchO")
+    .replaces(SmartSwitchDiag)
+)
 # EP10 = BLE (aggiornamento via Bluetooth); EP11 = PROG (modalità programmazione seriale);
 # EP12 = RESCRED (cancella le credenziali Zigbee); EP13 = LOG (log via BLE: ON attiva e resta attivo
 # anche dopo i riavvii, OFF o BOOT breve lo spegne). Tutti abilitati.

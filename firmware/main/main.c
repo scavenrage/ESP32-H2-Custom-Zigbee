@@ -56,7 +56,7 @@ static const char *TAG = "MAIN";
 #define ESP_ZB_PRIMARY_CHANNEL_MASK  ESP_ZB_TRANSCEIVER_ALL_CHANNELS_MASK   /* canali 11-26: si associa al coordinatore su qualunque canale (come Altherma/ConsoleZ906) */
 #define OTA_UPGRADE_QUERY_INTERVAL   240   /* minuti */
 
-#define ESP_MANUFACTURER_NAME  "\x09""Handmade!"
+#define ESP_MANUFACTURER_NAME  "\x0A""Scavenrage"   /* fino alla v2.2.0: "Handmade!" (la quirk accetta entrambi) */
 #define ESP_MODEL_IDENTIFIER   "\x0C""SmartSwitchO"
 
 #define ESP_ZB_ZR_CONFIG() {                                        \

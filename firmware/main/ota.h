@@ -20,8 +20,8 @@
 #define OTA_HW_VERSION          0x0001
 #define OTA_MAX_DATA_SIZE       223
 
-#define OTA_FILE_VERSION        0x02020000   /* v2.2.0: modulo senza configurazione → modalità BLE; niente configure.py */
-#define OTA_SW_BUILD_ID         "\x06""v2.2.0"
+#define OTA_FILE_VERSION        0x02020100   /* v2.2.1: produttore Zigbee "Scavenrage" (era "Handmade!") */
+#define OTA_SW_BUILD_ID         "\x06""v2.2.1"
 
 #if ZB_OTA_ENABLED
 esp_zb_attribute_list_t *ota_cluster_create(void);
