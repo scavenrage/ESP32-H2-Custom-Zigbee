@@ -529,6 +529,7 @@ void ble_update_run(void)
     nimble_port_freertos_init(host_task);
 
     int64_t t0 = now_ms();
+    int64_t last_hint = t0;
     s_last_activity_ms = t0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -557,6 +558,15 @@ void ble_update_run(void)
 
         int64_t now = now_ms();
         bool connected = (s_conn != BLE_HS_CONN_HANDLE_NONE);
+
+        /* Promemoria ogni 30 s finché nessuno si collega: le righe di avvio si perdono spesso sulla USB
+         * nativa (si ricollega dopo il reset), così il monitor mostra comunque lo stato entro mezzo minuto. */
+        if (!connected && now - last_hint >= 30000) {
+            last_hint = now;
+            int64_t left = (int64_t)BLE_UPDATE_WINDOW_S - (now - t0) / 1000;
+            ESP_LOGW(TAG, "modalità BLE attiva, in attesa di connessione: '%s', ancora %d s",
+                     s_name, (int)(left > 0 ? left : 0));
+        }
         if (!connected && (now - t0) >= (int64_t)BLE_UPDATE_WINDOW_S * 1000) break;
         if (connected && (now - s_last_activity_ms) >= (int64_t)IDLE_TIMEOUT_S * 1000) break;
         if ((now - t0) >= (int64_t)MAX_SESSION_S * 1000) break;

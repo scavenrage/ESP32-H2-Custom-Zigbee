@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [v2.2.2]
+
+- **New:** in BLE mode, while nobody is connected, the device logs a status line every 30 s with its Bluetooth name and the time left (`modalità BLE attiva, in attesa di connessione: 'SmartSwitch-XXXX', ancora N s`). The start-up lines are often lost on the native USB port, which reconnects after a reset; now a monitor shows the state within half a minute
+
+---
+
 ## [v2.2.1]
 
 - **Changed:** Zigbee manufacturer name `Scavenrage` (was `Handmade!`). Model `SmartSwitchO` unchanged
